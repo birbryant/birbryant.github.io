@@ -8,7 +8,8 @@
     ["teaching.html", "Teaching"],
     //["code.html",     "Code"],
     ["projects.html", "Student Projects"],
-    ["PotW.html", "PotW"]
+    ["PotW.html", "PotW"],
+    ["journal.html", "Topology Journals"]
   ];
 
   // Site root = the folder containing this script.
