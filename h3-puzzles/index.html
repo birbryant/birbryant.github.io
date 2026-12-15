@@ -49,7 +49,7 @@ input[type=range]{width:100%;accent-color:var(--acc);min-height:28px}
 <label>Sticker size<input type="range" id="stk" min="0.5" max="0.97" step="0.01" value="0.82"></label>
 <label>Cell size<input type="range" id="cel" min="0.4" max="0.97" step="0.01" value="0.86"></label>
 <label>View radius<input type="range" id="rad" min="1.1" max="2.9" step="0.05" value="2.15"></label>
-<label>Zoom<input type="range" id="zm" min="1.4" max="4" step="0.05" value="2.6"></label>
+<label>Zoom<input type="range" id="zm" min="1.4" max="6" step="0.05" value="3.6"></label>
 <ul class="help">
 <li>Click a face-center sticker to turn that cell counterclockwise about it, seen from outside the face. Right-click or Alt-click turns it clockwise.</li>
 <li>Drag to rotate the ball. Shift-drag, or switch the drag mode, to fly through H³.</li>
@@ -261,7 +261,7 @@ cv.addEventListener('pointerup',e=>{const d=drag;drag=null;if(!d)return;if(d.shi
  if(clickT){clearTimeout(clickT);clickT=null;if(hit)flyTo(hit.cell);return;}
  const ccw=!(d.b===2||e.altKey);clickT=setTimeout(()=>{clickT=null;if(hit&&hit.st.t===1)doTwist(hit,ccw);},240);});
 cv.addEventListener('contextmenu',e=>e.preventDefault());
-cv.addEventListener('wheel',e=>{e.preventDefault();const z=$('zm');z.value=Math.min(4,Math.max(1.4,+z.value+e.deltaY*0.002));req();},{passive:false});
+cv.addEventListener('wheel',e=>{e.preventDefault();const z=$('zm');z.value=Math.min(6,Math.max(1.4,+z.value+e.deltaY*0.002));req();},{passive:false});
 for(const id of ['stk','cel'])$(id).oninput=()=>{buildGeometry();req();};
 $('cut').oninput=()=>{setupGeometry();buildCells();buildGeometry();req();};
 $('rad').oninput=()=>{buildCells();buildGeometry();req();};$('zm').oninput=req;
