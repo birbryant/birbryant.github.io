@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hyperbolic 3-space puzzles</title>
+<meta name="claude:search" content="Interactive twisty puzzles in hyperbolic 3-space built on regular honeycombs: ideal tetrahedra {3,3,6} with cusps, and cubes {4,3,5}, drawn in the Klein ball model. Click face-center stickers to turn a cell and its neighbouring stickers; drag to rotate the ball and shift-drag to fly through the honeycomb. A hyperbolic cousin of the Rubik's tesseract and Magic Cube 4D.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;500&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#120c17;--ink:#f4eef6;--mute:#a796b4;--acc:#ff8fa3;--line:#2e2238}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+header{padding:14px 18px 6px;display:flex;flex-wrap:wrap;gap:6px 18px;align-items:baseline}
+h1{font:300 clamp(24px,4vw,36px)/1.05 "Inter Tight",Inter,sans-serif;margin:0}
+.sub{color:var(--mute);font-size:14px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 280px;min-height:calc(100vh - 70px)}
+@media(max-width:820px){main{grid-template-columns:minmax(0,1fr)}}
+#wrap{position:relative;min-height:60vh}
+#wrap canvas{position:absolute;inset:0;display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+aside{padding:14px 18px;border-left:1px solid var(--line);display:flex;flex-direction:column;gap:14px}
+@media(max-width:820px){aside{border-left:0;border-top:1px solid var(--line)}}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+button,select{font:600 14px Inter,sans-serif;min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:#231a2b;color:var(--ink);cursor:pointer}
+select{font-size:16px;width:100%}
+button.pri{background:var(--acc);color:#1a0f1f;border-color:var(--acc)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+label{display:grid;gap:2px;font-size:13px;color:var(--mute)}
+input[type=range]{width:100%;accent-color:var(--acc);min-height:28px}
+#status{font:500 20px "Inter Tight",sans-serif}
+#status.ok{color:#9fe3b0}
+.help{font-size:13px;color:var(--mute);margin:0;padding-left:18px}
+.help li{margin-bottom:4px}
+#load{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute);pointer-events:none}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><h1>Hyperbolic 3-space puzzles</h1><span class="sub" id="tag"></span></header>
+<main>
+<div id="wrap"><canvas id="cv" aria-label="Puzzle view"></canvas><div id="load">Loading group tables…</div></div>
+<aside>
+<label>Honeycomb<select id="til"><option value="336">{3,3,6} ideal tetrahedra</option><option value="435">{4,3,5} cubes</option></select></label>
+<div id="status">Solved</div>
+<div class="row"><button class="pri" id="scr">Scramble</button><button id="undo">Undo</button><button id="reset">Reset</button></div>
+<label style="display:flex;gap:8px;align-items:center;color:var(--ink);font-size:14px"><input type="checkbox" id="all" style="width:20px;height:20px;accent-color:var(--acc)">Animate all copies of the turned cell</label>
+<div class="row"><button id="mode" aria-pressed="false">Drag: rotate</button></div>
+<label id="cutl"><span id="cutt">Horoball size</span><input type="range" id="cut" min="1.67" max="3.5" step="0.01" value="2.08"></label>
+<label>Sticker size<input type="range" id="stk" min="0.5" max="0.97" step="0.01" value="0.82"></label>
+<label>Cell size<input type="range" id="cel" min="0.4" max="0.97" step="0.01" value="0.86"></label>
+<label>View radius<input type="range" id="rad" min="1.1" max="2.9" step="0.05" value="2.15"></label>
+<label>Zoom<input type="range" id="zm" min="1.4" max="4" step="0.05" value="2.6"></label>
+<ul class="help">
+<li>Click a face-center sticker to turn that cell counterclockwise about it, seen from outside the face. Right-click or Alt-click turns it clockwise.</li>
+<li>Drag to rotate the ball. Shift-drag, or switch the drag mode, to fly through H³.</li>
+<li>Double-click a cell to bring it to the center.</li>
+</ul>
+<p class="sub" style="margin:0" id="info"></p>
+</aside>
+</main>
+<script>
+{
+const $=id=>document.getElementById(id);
+const cv=$('cv');
+const gl=cv.getContext('webgl2',{antialias:true});
+// ---------- Lorentz geometry (signature -+++, x0 = time) ----------
+const Bm=(u,v)=>-u[0]*v[0]+u[1]*v[1]+u[2]*v[2]+u[3]*v[3];
+const mm=(A,B)=>{const R=new Float64Array(16);for(let i=0;i<4;i++)for(let j=0;j<4;j++){let s=0;for(let k=0;k<4;k++)s+=A[4*i+k]*B[4*k+j];R[4*i+j]=s;}return R;};
+const mv=(A,v)=>[0,1,2,3].map(i=>A[4*i]*v[0]+A[4*i+1]*v[1]+A[4*i+2]*v[2]+A[4*i+3]*v[3]);
+const I4=()=>{const R=new Float64Array(16);R[0]=R[5]=R[10]=R[15]=1;return R;};
+const linv=A=>{const R=new Float64Array(16);for(let i=0;i<4;i++)for(let j=0;j<4;j++){const s=(i===0)===(j===0)?1:-1;R[4*i+j]=s*A[4*j+i];}return R;};
+const det4=A=>{const m=Array.from(A);let d=1;for(let c=0;c<4;c++){let p=c;for(let r=c+1;r<4;r++)if(Math.abs(m[4*r+c])>Math.abs(m[4*p+c]))p=r;if(Math.abs(m[4*p+c])<1e-12)return 0;if(p!==c){for(let k=0;k<4;k++){const t=m[4*c+k];m[4*c+k]=m[4*p+k];m[4*p+k]=t;}d=-d;}d*=m[4*c+c];for(let r=c+1;r<4;r++){const f=m[4*r+c]/m[4*c+c];for(let k=c;k<4;k++)m[4*r+k]-=f*m[4*c+k];}}return d;};
+const H=k=>{const d=Math.sqrt(1-(k[0]*k[0]+k[1]*k[1]+k[2]*k[2]));return [1/d,k[0]/d,k[1]/d,k[2]/d];};
+const hom=k=>[1,k[0],k[1],k[2]];            // projective Klein point (works for ideal points too)
+const kl=X=>[X[1]/X[0],X[2]/X[0],X[3]/X[0]];
+const dist=(u,v)=>Math.acosh(Math.max(1,-Bm(u,v)));
+const geo=(u,v,t)=>{const d=dist(u,v),a=Math.sinh(d-t)/Math.sinh(d),b=Math.sinh(t)/Math.sinh(d);return u.map((x,i)=>a*x+b*v[i]);};
+const dot=(p,q)=>p[0]*q[0]+p[1]*q[1]+p[2]*q[2];
+const sub3=(p,q)=>[p[0]-q[0],p[1]-q[1],p[2]-q[2]];
+const cross=(p,q)=>[p[1]*q[2]-p[2]*q[1],p[2]*q[0]-p[0]*q[2],p[0]*q[1]-p[1]*q[0]];
+const unit=p=>{const l=Math.hypot(...p);return p.map(x=>x/l);};
+const reflN=N=>{const R=I4();const J=[-1,1,1,1];for(let i=0;i<4;i++)for(let j=0;j<4;j++)R[4*i+j]-=2*N[i]*N[j]*J[j];return R;};
+const spatial=n=>{n=unit(n);return reflN([0,...n]);};
+const facePlane=(n,h)=>{n=unit(n);const q=Math.sqrt(1-h*h);return reflN([h/q,...n.map(x=>x/q)]);};
+const rotAxis=(u,th)=>{u=unit(u);const c=Math.cos(th),s=Math.sin(th),R=I4();const K=[[0,-u[2],u[1]],[u[2],0,-u[0]],[-u[1],u[0],0]];
+ for(let i=0;i<3;i++)for(let j=0;j<3;j++)R[4*(i+1)+j+1]=(i===j?c:0)+s*K[i][j]+(1-c)*u[i]*u[j];return R;};
+// ---------- tilings ----------
+const r3=Math.sqrt(3);
+const TILINGS={
+ '336':{file:'g336.json',tag:'Ideal tetrahedra truncated by horoballs, six around each edge · 54 colors · trisection cuts · face turns (120°)',
+  info:'Coloring: the level-3 congruence quotient of [3,3,6] over Z[ω] (order 1296): 54 tetrahedra and 12 cusps. Horoball neighbourhoods of the ideal vertices are removed (drawn as the flat triangles through the points where each horosphere meets the edges), and the finite edges between horospheres are trisected. A turn moves the tetrahedron plus every sticker of tetrahedra sharing a face or an edge with it (97 stickers), which embeds in the quotient.',
+  gens:()=>[spatial([0,1,1]),spatial([1,-1,0]),spatial([0,1,-1]),facePlane([1,1,-1],1/3)],
+  faces:[[1,1,-1],[1,-1,1],[-1,1,1],[-1,-1,-1]].map(n=>({n:unit(n),h:1/3})),
+  flag:{V:[1/r3,1/r3,1/r3],E:[1/r3,0,0],F:[1/(3*r3),1/(3*r3),-1/(3*r3)]},
+  trunc:true,cutSlider:true,cornerRule:'edge',view:[0.5,-0.7]},
+ '435':{file:'g3840.json',tag:'Cubes, five around each edge, twenty at each vertex · 80 colors · trisection cuts · face turns (90°)',
+  info:'Coloring: a quotient of [4,3,5] of order 3840 (Danzer’s 2^K construction over the icosahedron): 80 cubes, with every cube and vertex star embedded. A turn moves the cube plus every sticker touching it (233 stickers).',
+  gens:()=>{const s=Math.sqrt(1-1/(2*Math.cos(Math.PI/5)**2));return [spatial([0,0,1]),spatial([0,1,-1]),spatial([1,-1,0]),facePlane([1,0,0],s)];},
+  faces:null,flag:null,cut:null,cutSlider:false,cornerRule:'vertex',view:[0.45,-0.6]},
+};
+{const s=Math.sqrt(1-1/(2*Math.cos(Math.PI/5)**2)),t=TILINGS['435'];
+ t.faces=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]].map(n=>({n,h:s}));t.flag={V:[s,s,s],E:[s,s,0],F:[s,0,0]};
+ const vA=H([s,s,-s]),vB=H([s,s,s]);const tp=geo(vA,vB,dist(vA,vB)/3);const T=Math.abs(tp[3]/tp[0]);t.cut=()=>T;}
+// ---------- convex polyhedron clipping ----------
+function clipPoly(faces,n,c){ // keep n.p <= c
+ const out=[],cap=[];
+ for(const f of faces){const r=[];for(let i=0;i<f.length;i++){const p=f[i],q=f[(i+1)%f.length],dp=dot(n,p)-c,dq=dot(n,q)-c;
+   if(dp<=1e-12)r.push(p);if((dp<-1e-12&&dq>1e-12)||(dp>1e-12&&dq<-1e-12)){const t=dp/(dp-dq);const x=[0,1,2].map(k=>p[k]+t*(q[k]-p[k]));r.push(x);cap.push(x);}
+   else if(Math.abs(dp)<=1e-12)cap.push(p);}
+  if(r.length>=3)out.push(r);}
+ const u=[];for(const p of cap)if(!u.some(q=>Math.abs(p[0]-q[0])+Math.abs(p[1]-q[1])+Math.abs(p[2]-q[2])<1e-9))u.push(p);
+ if(u.length>=3){const ce=[0,1,2].map(k=>u.reduce((a,p)=>a+p[k],0)/u.length);let e1=unit(sub3(u[0],ce));const e2=cross(n,e1);
+  u.sort((p,q)=>Math.atan2(dot(sub3(p,ce),e2),dot(sub3(p,ce),e1))-Math.atan2(dot(sub3(q,ce),e2),dot(sub3(q,ce),e1)));out.push(u);}
+ return out;}
+const BOX=(()=>{const b=2,v=(x,y,z)=>[x*b,y*b,z*b];return [[v(-1,-1,-1),v(-1,1,-1),v(1,1,-1),v(1,-1,-1)],[v(-1,-1,1),v(1,-1,1),v(1,1,1),v(-1,1,1)],[v(-1,-1,-1),v(1,-1,-1),v(1,-1,1),v(-1,-1,1)],[v(-1,1,-1),v(-1,1,1),v(1,1,1),v(1,1,-1)],[v(-1,-1,-1),v(-1,-1,1),v(-1,1,1),v(-1,1,-1)],[v(1,-1,-1),v(1,1,-1),v(1,1,1),v(1,-1,1)]];})();
+// ---------- per-tiling state ----------
+let TL,GEN,CELLG,STK,FACES,ANCH,CVERTS,ROT,G,WORD,STATE,HIST=[],twists=0,COL=[];
+const CACHE={};
+function setupGeometry(){
+ GEN=TL.gens();
+ // cell group (finite, generated by a,b,c)
+ const key=M=>Array.from(M).map(x=>Math.round(x*1e6)).join();CELLG=[{w:[],M:I4()}];const seen=new Set([key(I4())]);
+ for(let h=0;h<CELLG.length;h++)for(const k of [0,1,2]){const M=mm(CELLG[h].M,GEN[k]);const kk=key(M);if(!seen.has(kk)){seen.add(kk);CELLG.push({w:[...CELLG[h].w,k],M});}}
+ const sp=(M,p)=>{const X=mv(M,[0,p[0],p[1],p[2]]);return [X[1],X[2],X[3]];};
+ const f=TL.flag,on=(F,p)=>Math.abs(dot(F.n,p)-F.h)<1e-9;
+ ANCH=[[0,0,0],f.F,f.E,f.V];
+ let c,TR=[];
+ if(TL.trunc){const lnH=+$('cut').value;if($('cutt'))$('cutt').textContent=`Horoball size: H = ${Math.exp(lnH).toFixed(2)} (H = 1 is the tangent packing; larger H = smaller horoballs)`;
+  // point at hyperbolic distance t from the edge midpoint m (Klein) toward ideal vertex v
+  const along=(m,v,t)=>{const M=H(m),L=hom(v),b=Bm(L,M),u0=L.map((x,i)=>x+b*M[i]),nu=Math.sqrt(Bm(u0,u0)),u=u0.map(x=>x/nu);return kl(M.map((x,i)=>Math.cosh(t)*x+Math.sinh(t)*u[i]));};
+  const V0=f.V,E0=f.E;const tau=dot(along(E0,V0,lnH),unit(V0));
+  const vs0=[];for(const g of CELLG){const p=sp(g.M,f.V);if(!vs0.some(q=>Math.hypot(...sub3(p,q))<1e-7))vs0.push(p);}
+  TR=vs0.map(v=>({n:unit(v),h:tau}));
+  const F0=TL.faces.find(F=>on(F,f.F)),vop=vs0.find(v=>!on(F0,v)),w=vs0.find(v=>on(F0,v));const mid=[0,1,2].map(i=>(vop[i]+w[i])/2);
+  c=dot(F0.n,along(mid,w,lnH/3));}
+ else c=TL.cut();
+ STK=[];const sk=new Set();
+ for(let t=0;t<4;t++){
+  let P=BOX;for(const F of TL.faces){P=clipPoly(P,F.n,F.h);const near=t>0&&on(F,ANCH[t]);P=near?clipPoly(P,F.n.map(x=>-x),-c):clipPoly(P,F.n,c);}
+  for(const T of TR)P=clipPoly(P,T.n,T.h);
+  for(const g of CELLG){const polys=P.map(fc=>fc.map(p=>sp(g.M,p)));const pts=polys.length?polys.flat():[sp(g.M,ANCH[t])];const ce=[0,1,2].map(k=>pts.reduce((a,p)=>a+p[k],0)/pts.length);
+   const k=ce.map(x=>Math.round(x*1e5)).join();if(sk.has(k))continue;sk.add(k);STK.push({t,w:g.w,M:g.M,polys,ce});}}
+ FACES=STK.filter(x=>x.t===1);
+ const vs=[];for(const g of CELLG){const p=sp(g.M,f.V);if(!vs.some(q=>Math.hypot(...sub3(p,q))<1e-7))vs.push(p);}CVERTS=vs;
+ // face-turn rotation: ab or ba, whichever turns counterclockwise about the outward face axis
+ const AB=mm(GEN[0],GEN[1]);const ax=unit(f.F);let p=cross(ax,[0.3,0.7,0.1]);const q=sp(AB,p);const ccwAB=dot(cross(p,q),ax)>0;
+ let ord=1,X=AB;while(Math.abs(det4(X)-1)>1e-9||Array.from(X).some((v,i)=>Math.abs(v-(i%5===0?1:0))>1e-9)){X=mm(X,AB);ord++;if(ord>12)break;}
+ ROT={ax,ang:2*Math.PI/ord,ccw:ccwAB?[0,1]:[1,0],cw:ccwAB?[1,0]:[0,1]};
+}
+const rmul=(x,w)=>{for(const k of w)x=G.R[k][x];return x;};
+const lmul=(w,x)=>{for(let i=w.length-1;i>=0;i--)x=G.L[w[i]][x];return x;};
+const inv=w=>[...w].reverse();
+function initState(){STATE=[0,1,2,3].map(()=>Int16Array.from(G.cell));HIST=[];twists=0;}
+function twistG(h,rho){const sig=[...WORD[h],...rho,...inv(WORD[h])],hi=inv(WORD[h]);const nw=STATE.map(a=>Int16Array.from(a));
+ for(let t=0;t<4;t++){const mvs=G.move[t];for(let x=0;x<G.n;x++){if(mvs.charCodeAt(lmul(hi,x))!==49)continue;nw[t][lmul(sig,x)]=STATE[t][x];}}STATE=nw;}
+const isSolved=()=>{const want=new Int16Array(G.ncell).fill(-1);for(let t=0;t<4;t++)for(let x=0;x<G.n;x++){const c=G.cell[x],v=STATE[t][x];if(want[c]<0)want[c]=v;else if(want[c]!==v)return false;}return true;};
+function makeColors(n){COL=[];for(let i=0;i<n;i++){const h=(i*137.508)%360,l=[0.62,0.47,0.75][i%3],sa=[0.78,0.88,0.6][(i/3|0)%3];
+ const f=k=>{const kk=(k+h/30)%12,a=sa*Math.min(l,1-l);return l-a*Math.max(-1,Math.min(kk-3,9-kk,1));};COL.push([f(0),f(8),f(4)]);}}
+// ---------- cells in the cover ----------
+let CELLS=[],VIEW=I4(),ROOTG=0;
+function buildCells(){const R=+$('rad').value;CELLS=[{M:I4(),g:ROOTG}];const ck=p=>[p[1],p[2],p[3]].map(x=>Math.round(x*1000)).join();const seen=new Set([ck([1,0,0,0])]);
+ for(let h=0;h<CELLS.length;h++)for(const f of FACES){const M=mm(mm(CELLS[h].M,f.M),GEN[3]);const c=mv(M,[1,0,0,0]);if(Math.acosh(c[0])>R+1e-6)continue;const k=ck(c);if(seen.has(k))continue;seen.add(k);
+  CELLS.push({M,g:rmul(rmul(CELLS[h].g,f.w),[3])});}
+ for(const c of CELLS)c.verts=CVERTS.map(v=>kl(mv(c.M,hom(v))));}
+// ---------- WebGL ----------
+const VS=`#version 300 es
+in vec4 X;in vec3 C;in vec3 P;in float A;uniform mat4 V,PR;uniform mat4 AN[48];out vec3 col;out vec3 wp;flat out vec3 pc;
+void main(){vec4 y=V*((A>0.5)?AN[int(A+0.5)-1]*X:X);vec3 k=y.yzw/y.x;wp=k;col=C;pc=P;gl_Position=PR*vec4(k,1.0);}`;
+const FS=`#version 300 es
+precision highp float;in vec3 col;in vec3 wp;flat in vec3 pc;uniform int pick;out vec4 o;
+void main(){if(pick==1){o=vec4(pc,1.0);return;}vec3 n=normalize(cross(dFdx(wp),dFdy(wp)));float l=0.45+0.55*abs(dot(n,normalize(vec3(0.4,0.6,0.9))));o=vec4(col*l,1.0);}`;
+let X64,X32,prog,buf,pbuf,cbuf,abuf,nVerts=0,DISP=[],pickFB,pickTex,pickRB,U={};
+function sh(t,src){const x=gl.createShader(t);gl.shaderSource(x,src);gl.compileShader(x);if(!gl.getShaderParameter(x,gl.COMPILE_STATUS))throw gl.getShaderInfoLog(x);return x;}
+function initGL(){prog=gl.createProgram();gl.attachShader(prog,sh(gl.VERTEX_SHADER,VS));gl.attachShader(prog,sh(gl.FRAGMENT_SHADER,FS));gl.linkProgram(prog);
+ if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw gl.getProgramInfoLog(prog);gl.useProgram(prog);
+ for(const u of ['V','AN','PR','pick'])U[u]=gl.getUniformLocation(prog,u);
+ buf=gl.createBuffer();pbuf=gl.createBuffer();cbuf=gl.createBuffer();abuf=gl.createBuffer();gl.enable(gl.DEPTH_TEST);}
+const attr=(b,name,n,data,usage)=>{const l=gl.getAttribLocation(prog,name);gl.bindBuffer(gl.ARRAY_BUFFER,b);if(data)gl.bufferData(gl.ARRAY_BUFFER,data,usage||gl.STATIC_DRAW);if(l>=0){gl.enableVertexAttribArray(l);gl.vertexAttribPointer(l,n,gl.FLOAT,false,0,0);}};
+function buildGeometry(extra){const sf=+$('stk').value,cf=+$('cel').value;DISP=[];const X=[],P=[];
+ const items=[];for(const cell of CELLS)for(const st of STK)items.push({cell,st,x:rmul(cell.g,st.w)});if(extra)items.push(...extra);
+ for(const {cell,st,x} of items){const id=DISP.length+1;const pc=[(id&255)/255,((id>>8)&255)/255,((id>>16)&255)/255];const start=X.length/4;
+  const tr=p=>{const k=[0,1,2].map(i=>cf*(st.ce[i]+sf*(p[i]-st.ce[i])));const y=mv(cell.M,hom(k));return [1,y[1]/y[0],y[2]/y[0],y[3]/y[0]];};
+  for(const fc of st.polys){const v=fc.map(tr);for(let i=1;i+1<v.length;i++)for(const q of [v[0],v[i],v[i+1]]){X.push(...q);P.push(...pc);}}
+  DISP.push({cell,st,x,anchor:kl(mv(mm(cell.M,st.M),hom(ANCH[st.t]))),start,count:X.length/4-start});}
+ nVerts=X.length/4;X64=Float64Array.from(X);X32=new Float32Array(X);attr(buf,'X',4,X32);attr(pbuf,'P',3,new Float32Array(P));updateColors();setAnim(null);}
+function updateColors(){const C=new Float32Array(nVerts*3);for(const d of DISP){const c=COL[STATE[d.st.t][d.x]];for(let i=d.start;i<d.start+d.count;i++){C[3*i]=c[0];C[3*i+1]=c[1];C[3*i+2]=c[2];}}attr(cbuf,'C',3,C,gl.DYNAMIC_DRAW);}
+function setAnim(flags){const A=new Float32Array(nVerts);if(flags)DISP.forEach((d,i)=>{if(flags[i])A.fill(flags[i],d.start,d.start+d.count);});attr(abuf,'A',1,A,gl.DYNAMIC_DRAW);}
+const colMajor=M=>{const R=new Float32Array(16);for(let i=0;i<4;i++)for(let j=0;j<4;j++)R[4*j+i]=M[4*i+j];return R;};
+function persp(aspect,cd){const f=1/Math.tan(0.36),n=0.05,fa=10;const P=new Float64Array(16);P[0]=f/aspect;P[5]=f;P[10]=(fa+n)/(n-fa);P[11]=2*fa*n/(n-fa)-(fa+n)/(n-fa)*cd;P[14]=-1;P[15]=cd;return P;}
+let ANMS=[];
+function draw(pick){if(!prog)return;const dpr=devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;if(!w||!h)return;
+ if(cv.width!==Math.round(w*dpr)||cv.height!==Math.round(h*dpr)){cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr);}
+ gl.viewport(0,0,cv.width,cv.height);if(pick)gl.clearColor(0,0,0,1);else gl.clearColor(0.07,0.047,0.09,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+ gl.uniformMatrix4fv(U.V,false,colMajor(VIEW));if(ANMS.length){const a=new Float32Array(16*ANMS.length);ANMS.forEach((M,k)=>a.set(colMajor(M),16*k));gl.uniformMatrix4fv(U.AN,false,a);}gl.uniformMatrix4fv(U.PR,false,colMajor(persp(w/h,+$('zm').value)));gl.uniform1i(U.pick,pick?1:0);
+ gl.drawArrays(gl.TRIANGLES,0,nVerts);}
+let raf=0;const req=()=>{if(!raf)raf=requestAnimationFrame(()=>{raf=0;draw(false);});};
+function pickAt(cx,cy){if(!pickFB){pickFB=gl.createFramebuffer();pickTex=gl.createTexture();pickRB=gl.createRenderbuffer();}
+ gl.bindTexture(gl.TEXTURE_2D,pickTex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,cv.width,cv.height,0,gl.RGBA,gl.UNSIGNED_BYTE,null);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+ gl.bindRenderbuffer(gl.RENDERBUFFER,pickRB);gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT24,cv.width,cv.height);
+ gl.bindFramebuffer(gl.FRAMEBUFFER,pickFB);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,pickTex,0);gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,pickRB);
+ draw(true);const px=new Uint8Array(4);const dpr=cv.width/cv.clientWidth;gl.readPixels(Math.round(cx*dpr),Math.round(cv.height-cy*dpr),1,1,gl.RGBA,gl.UNSIGNED_BYTE,px);gl.bindFramebuffer(gl.FRAMEBUFFER,null);draw(false);
+ const id=px[0]+256*px[1]+65536*px[2];return id?DISP[id-1]:null;}
+// ---------- twisting ----------
+let anim=null;
+const near3=(p,q)=>Math.abs(p[0]-q[0])+Math.abs(p[1]-q[1])+Math.abs(p[2]-q[2])<1e-6;
+// relative positions (to the frame of chamber h) of every chamber of every sticker in the turn region of one lift
+function regionMap(cell,Mh,hi){const R=2.8;const loc=[{M:cell.M,g:cell.g}];const c0=mv(cell.M,[1,0,0,0]);const ck=p=>[p[1],p[2],p[3]].map(x=>Math.round(x*1000)).join();const seen=new Set([ck(c0)]);
+ for(let i=0;i<loc.length;i++)for(const f of FACES){const M=mm(mm(loc[i].M,f.M),GEN[3]);const c=mv(M,[1,0,0,0]);if(dist(H(kl(c)),H(kl(c0)))>R)continue;const k=ck(c);if(seen.has(k))continue;seen.add(k);loc.push({M,g:rmul(rmul(loc[i].g,f.w),[3])});}
+ for(const D of loc)D.verts=CVERTS.map(v=>kl(mv(D.M,hom(v))));
+ const C=loc[0],anc=STK.map(st=>kl(mv(mm(C.M,st.M),hom(ANCH[st.t])))),adj=D=>D===C||D.verts.filter(v=>C.verts.some(w=>near3(v,w))).length>=2,Mhi=linv(Mh);
+ const map=new Map(),reg=[];
+ for(const D of loc)for(const st of STK){const A=kl(mv(mm(D.M,st.M),hom(ANCH[st.t])));if(!(anc.some(a=>near3(a,A))&&(st.t!==3||TL.cornerRule==='vertex'||adj(D))))continue;
+  const ri=reg.length;reg.push({RelCell:mm(Mhi,D.M),st,y:lmul(hi,rmul(D.g,st.w))});
+  for(const c of CELLG){if(!near3(kl(mv(mm(D.M,c.M),hom(ANCH[st.t]))),A))continue;map.set(st.t+':'+lmul(hi,rmul(D.g,c.w)),{Rel:mm(Mhi,mm(D.M,c.M)),ri});}}
+ return {map,reg};}
+function doTwist(d,ccw){if(anim)return;const Mh=mm(d.cell.M,d.st.M),pos=det4(mm(VIEW,Mh))>0;const geoCCW=pos===ccw;
+ const rho=geoCCW?ROT.ccw:ROT.cw,phi=(geoCCW?1:-1)*ROT.ang;const h=d.x,hi=inv(WORD[h]);
+ const {map,reg}=regionMap(d.cell,Mh,hi),all=$('all').checked,hw=WORD[h];
+ const ck=F=>mv(F,[1,0,0,0]).map(x=>Math.round(x*1e3)).join();const k0=ck(Mh); // hyperboloid coords: Klein coords crowd together in cusps
+ const frames=new Map([[k0,{F:Mh,i:0,used:new Set()}]]);const flags=new Float32Array(DISP.length);
+ DISP.forEach((e,i)=>{if(G.move[e.st.t].charCodeAt(lmul(hi,e.x))!==49)return;const m=map.get(e.st.t+':'+lmul(hi,e.x));if(!m)return;
+  const F=mm(mm(e.cell.M,e.st.M),linv(m.Rel)),k=ck(F);if(k!==k0&&!all)return;
+  if(!frames.has(k)){if(frames.size>=48)return;frames.set(k,{F,i:frames.size,used:new Set()});}const fr=frames.get(k);fr.used.add(m.ri);flags[i]=fr.i+1;});
+ const ctrs=[...frames.values()].sort((a,b)=>a.i-b.i);
+ // stickers of the turning region that are not drawn (outside the view radius) are drawn for the length of the turn
+ // only those that rotate into a drawn slot, so nothing appears outside the drawn region
+ const pk=P=>P.map(v=>Math.round(v*1e3)).join(),occ=new Set(DISP.map(e=>pk(mv(e.cell.M,H(e.st.ce))))),Rf=rotAxis(ROT.ax,phi);
+ const extra=[],xf=[];for(const c of ctrs){const T=mm(mm(c.F,Rf),linv(c.F));reg.forEach((r,ri)=>{if(c.used.has(ri))return;const M=mm(c.F,r.RelCell);if(!occ.has(pk(mv(mm(T,M),H(r.st.ce)))))return;extra.push({cell:{M},st:r.st,x:lmul(hw,r.y)});xf.push(c.i+1);});}
+ const n0=DISP.length;buildGeometry(extra);const fl=new Float32Array(DISP.length);fl.set(flags);fl.set(xf,n0);
+ // animate on the CPU in double precision: pieces coming from far away have huge coordinates and float32 matrix products lose them
+ // pieces entering the drawn region grow in, pieces leaving it shrink away, so nothing pops at either end
+ const n1=DISP.length;setAnim(null);const AR=[];DISP.forEach((e,i)=>{if(!fl[i])return;let mode=0;
+  if(i>=n0)mode=1;else{const c=ctrs[fl[i]-1],T=mm(mm(c.F,Rf),linv(c.F));if(!occ.has(pk(mv(mm(T,e.cell.M),H(e.st.ce)))))mode=2;}AR.push([e.start,e.count,fl[i]-1,mode]);});const Fi=ctrs.map(c=>linv(c.F));const t0=performance.now(),dur=matchMedia('(prefers-reduced-motion: reduce)').matches?1:260;anim=true;
+ const step=now=>{let u=Math.min(1,(now-t0)/dur);u=u*u*(3-2*u);const R=rotAxis(ROT.ax,phi*u);const Ts=ctrs.map((c,k)=>mm(mm(c.F,R),Fi[k]));gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+  for(const [st0,cnt,k,mode] of AR){const T=Ts[k],seg=new Float32Array(4*cnt),sc=mode===1?u:mode===2?1-u:1;const ce=[0,0,0];
+   for(let v=0;v<cnt;v++){const o=4*(st0+v),y=mv(T,[X64[o],X64[o+1],X64[o+2],X64[o+3]]);seg[4*v]=1;for(let j=1;j<4;j++){seg[4*v+j]=y[j]/y[0];ce[j-1]+=seg[4*v+j]/cnt;}}
+   if(sc!==1)for(let v=0;v<cnt;v++)for(let j=1;j<4;j++)seg[4*v+j]=ce[j-1]+sc*(seg[4*v+j]-ce[j-1]);
+   gl.bufferSubData(gl.ARRAY_BUFFER,16*st0,seg);}
+  draw(false);
+  if(u<1)requestAnimationFrame(step);else{twistG(h,rho);HIST.push([h,rho]);twists++;ANMS=[];buildGeometry();anim=null;status();draw(false);}};
+ requestAnimationFrame(step);}
+function status(){const ok=isSolved();$('status').textContent=ok?(twists?`Solved in ${twists} twists`:'Solved'):`${twists} twist${twists===1?'':'s'}`;$('status').className=ok?'ok':'';}
+// ---------- view controls ----------
+const rotY=th=>rotAxis([0,1,0],th),rotXs=th=>rotAxis([1,0,0],th);
+const boost=(i,r)=>{const R=I4(),c=Math.cosh(r),n=Math.sinh(r);R[0]=c;R[4*i]=n;R[i]=n;R[5*i]=c;return R;};
+function reortho(M){const col=j=>[M[j],M[4+j],M[8+j],M[12+j]];let c=[0,1,2,3].map(col);const nrm=v=>{const q=Math.sqrt(Math.abs(Bm(v,v)));return v.map(x=>x/q);};
+ c[0]=nrm(c[0]);for(let j=1;j<4;j++){for(let k=0;k<j;k++){const f=Bm(c[j],c[k])/Bm(c[k],c[k]);c[j]=c[j].map((x,i)=>x-f*c[k][i]);}c[j]=nrm(c[j]);}
+ const R=new Float64Array(16);for(let j=0;j<4;j++)for(let i=0;i<4;i++)R[4*i+j]=c[j][i];return R;}
+function recenter(cell){VIEW=reortho(mm(VIEW,cell.M));ROOTG=cell.g;buildCells();buildGeometry();}
+function maybeRecenter(){let best=null,bd=1e9;for(const c of CELLS){const p=mv(VIEW,mv(c.M,[1,0,0,0]));if(p[0]<bd){bd=p[0];best=c;}}if(best&&best!==CELLS[0])recenter(best);}
+function flyTo(cell){if(anim)return;recenter(cell);const p=mv(VIEW,[1,0,0,0]);const r=Math.acosh(Math.max(1,p[0]));if(r<1e-6){draw(false);return;}
+ const dir=[p[1],p[2],p[3]].map(x=>x/Math.sinh(r));const B=bd=>{const R=I4(),c=Math.cosh(bd),n=Math.sinh(bd);R[0]=c;for(let i=0;i<3;i++){R[1+i]=n*dir[i];R[4*(1+i)]=n*dir[i];for(let j=0;j<3;j++)R[4*(1+i)+1+j]+=(c-1)*dir[i]*dir[j];}return R;};
+ const R0=mm(B(-r),VIEW);const t0=performance.now();anim=true;const st=now=>{let u=Math.min(1,(now-t0)/450);u=u*u*(3-2*u);VIEW=mm(B(r*(1-u)),R0);draw(false);if(u<1)requestAnimationFrame(st);else{VIEW=reortho(VIEW);anim=null;}};requestAnimationFrame(st);}
+let drag=null,moved=0,FLY=false,clickT=null;
+$('mode').onclick=()=>{FLY=!FLY;$('mode').textContent=FLY?'Drag: fly':'Drag: rotate';$('mode').setAttribute('aria-pressed',FLY);};
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);drag={x:e.clientX,y:e.clientY,shift:e.shiftKey||FLY,b:e.button};moved=0;});
+cv.addEventListener('pointermove',e=>{if(!drag||anim)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.x=e.clientX;drag.y=e.clientY;moved+=Math.abs(dx)+Math.abs(dy);
+ VIEW=drag.shift?mm(mm(boost(1,-dx*0.004),boost(2,dy*0.004)),VIEW):mm(mm(rotY(dx*0.008),rotXs(dy*0.008)),VIEW);VIEW=reortho(VIEW);req();});
+cv.addEventListener('pointerup',e=>{const d=drag;drag=null;if(!d)return;if(d.shift&&moved>5){maybeRecenter();req();}if(moved>5||anim)return;
+ const r=cv.getBoundingClientRect();const hit=pickAt(e.clientX-r.left,e.clientY-r.top);
+ if(clickT){clearTimeout(clickT);clickT=null;if(hit)flyTo(hit.cell);return;}
+ const ccw=!(d.b===2||e.altKey);clickT=setTimeout(()=>{clickT=null;if(hit&&hit.st.t===1)doTwist(hit,ccw);},240);});
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+cv.addEventListener('wheel',e=>{e.preventDefault();const z=$('zm');z.value=Math.min(4,Math.max(1.4,+z.value+e.deltaY*0.002));req();},{passive:false});
+for(const id of ['stk','cel'])$(id).oninput=()=>{buildGeometry();req();};
+$('cut').oninput=()=>{setupGeometry();buildCells();buildGeometry();req();};
+$('rad').oninput=()=>{buildCells();buildGeometry();req();};$('zm').oninput=req;
+$('scr').onclick=()=>{if(anim||!G)return;for(let i=0;i<40;i++){const h=(Math.random()*G.n)|0;const rho=Math.random()<.5?[0,1]:[1,0];twistG(h,rho);HIST.push([h,rho]);twists++;}updateColors();status();req();};
+$('undo').onclick=()=>{if(anim||!HIST.length)return;const [h,rho]=HIST.pop();twistG(h,inv(rho));twists--;updateColors();status();req();};
+$('reset').onclick=()=>{if(anim||!G)return;initState();updateColors();status();req();};
+new ResizeObserver(req).observe(cv);
+async function setTiling(id){TL=TILINGS[id];$('tag').textContent=TL.tag;$('info').textContent=TL.info;$('cutl').hidden=!TL.cutSlider;$('load').hidden=false;$('load').textContent='Loading group tables…';
+ try{if(!CACHE[id])CACHE[id]=await (await fetch(TL.file)).json();}catch(e){$('load').textContent='Could not load the group tables: '+e;return;}
+ G=CACHE[id];WORD=new Array(G.n);WORD[0]=[];const q=[0];for(let i=0;i<q.length;i++){const x=q[i];for(let k=0;k<4;k++){const y=G.R[k][x];if(!WORD[y]){WORD[y]=[...WORD[x],k];q.push(y);}}}
+ makeColors(G.ncell);initState();setupGeometry();ROOTG=0;VIEW=mm(rotXs(TL.view[0]),rotY(TL.view[1]));buildCells();buildGeometry();$('load').hidden=true;status();draw(false);}
+$('til').onchange=e=>setTiling(e.target.value);
+try{initGL();setTiling('336');}catch(e){$('load').textContent='WebGL error: '+e;}
+}
+</script>
+</body>
+</html>
