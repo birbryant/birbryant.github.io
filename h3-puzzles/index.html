@@ -230,7 +230,7 @@ function doTwist(d,ccw){if(anim)return;const Mh=mm(d.cell.M,d.st.M),pos=det4(mm(
  // animate on the CPU in double precision: pieces coming from far away have huge coordinates and float32 matrix products lose them
  // pieces entering the drawn region grow in, pieces leaving it shrink away, so nothing pops at either end
  const n1=DISP.length;setAnim(null);const AR=[];DISP.forEach((e,i)=>{if(!fl[i])return;let mode=0;
-  if(i>=n0)mode=1;else{const c=ctrs[fl[i]-1],T=mm(mm(c.F,Rf),linv(c.F));if(!occ.has(pk(mv(mm(T,e.cell.M),H(e.st.ce)))))mode=2;}AR.push([e.start,e.count,fl[i]-1,mode]);});const Fi=ctrs.map(c=>linv(c.F));const t0=performance.now(),dur=matchMedia('(prefers-reduced-motion: reduce)').matches?1:260;anim=true;
+  if(i>=n0)mode=1;else{const c=ctrs[fl[i]-1],T=mm(mm(c.F,Rf),linv(c.F));if(!occ.has(pk(mv(mm(T,e.cell.M),H(e.st.ce)))))mode=2;}AR.push([e.start,e.count,fl[i]-1,mode]);});const Fi=ctrs.map(c=>linv(c.F));const t0=performance.now(),dur=260;anim=true;
  const step=now=>{let u=Math.min(1,(now-t0)/dur);u=u*u*(3-2*u);const R=rotAxis(ROT.ax,phi*u);const Ts=ctrs.map((c,k)=>mm(mm(c.F,R),Fi[k]));gl.bindBuffer(gl.ARRAY_BUFFER,buf);
   for(const [st0,cnt,k,mode] of AR){const T=Ts[k],seg=new Float32Array(4*cnt),sc=mode===1?u:mode===2?1-u:1;const ce=[0,0,0];
    for(let v=0;v<cnt;v++){const o=4*(st0+v),y=mv(T,[X64[o],X64[o+1],X64[o+2],X64[o+3]]);seg[4*v]=1;for(let j=1;j<4;j++){seg[4*v+j]=y[j]/y[0];ce[j-1]+=seg[4*v+j]/cnt;}}
